@@ -18,7 +18,8 @@ c     ( M, D, LDD, Q, LDQ )
 c
 c\Arguments
 c  M       Integer.  (INPUT)
-c          Order of the bordered matrix D.  Must be >= 3.
+c          Order of the bordered matrix D.  If M <= 2, D is already
+c          upper Hessenberg and only Q is set (to the identity).
 c
 c  D       Double precision M by M array.  (INPUT/OUTPUT)
 c          INPUT: D contains the bordered matrix

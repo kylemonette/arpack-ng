@@ -163,9 +163,10 @@ c     Householder Hessenberg reduction (DGEHRD) does not preserve
 c     the required structure if applied directly to D. D must
 c     first be rotated and transposed:
 c
-c         D <- | delta            c*e_m^T*Qk   |
-c              | c*Qk^T*e_m       Pi*Sk^T*Pi   |
+c         D <- | delta            c*e_m^T*Qk*Pi |
+c              | c*Pi*Qk^T*e_m    Pi*Sk^T*Pi    |
 c
+c     where Pi is the KEV by KEV permutation that reverses order.
 c     DGEHRD/DORGHR are applied to THIS rotated matrix (called
 c     DFLIP below); the result is then implicitly un-rotated by simply
 c     reading its entries back out with the same index reversal.

@@ -104,9 +104,6 @@ c-----------------------------------------------------------------------
 c
 c\BeginLib
 c
-c\Local variables:
-c     xxxxxx  real
-c
 c\References:
 c  1. D.C. Sorensen, "Implicit Application of Polynomial Filters in
 c     a k-Step Arnoldi Method", SIAM J. Matr. Anal. Apps., 13 (1992),

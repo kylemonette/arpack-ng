@@ -177,7 +177,7 @@ c
      &           betak, qwork(1)
 c
 c     %-----------------------%
-c     | Local Array Arguments |
+c     | Local Arrays          |
 c     %-----------------------%
 c
       Double precision
