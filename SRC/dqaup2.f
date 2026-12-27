@@ -153,6 +153,7 @@ c     %---------------%
 c     | Local Scalars |
 c     %---------------%
 c
+      character  wprime*2
       logical    cnorm , getv0, initv, update, ushift
       integer    ierr  , iter , j    , kplusp, msglvl, nconv,
      &           nevbef, nev0 , np0  , nptemp, numcnv
@@ -203,7 +204,7 @@ c     %--------------------------------------------------------------%
 c
       Double precision, allocatable, save ::
      &           arrowschur(:,:), arrowschurvec(:,:),
-     &           arrowwr(:), arrowwi(:), arrowbnd(:)
+     &           arrowwr(:), arrowwi(:)
 c
 c     %----------------------%
 c     | External Subroutines |
@@ -423,7 +424,7 @@ c
          if (allocated(arrowschur)) then
             if (size(arrowschur,1) .ne. ldh) then
                deallocate (arrowschur, arrowschurvec, arrowwr,
-     &                     arrowwi, arrowbnd, arrowblockstart,
+     &                     arrowwi, arrowblockstart,
      &                     arrowblocklen, arrowconsumed, arrowselect,
      &                     arrowwork, arroweig1r, arroweig1i,
      &                     arrowbidx)
@@ -431,7 +432,7 @@ c
          end if
          if (.not. allocated(arrowschur)) then
             allocate (arrowschur(ldh,ldh), arrowschurvec(ldh,ldh),
-     &                arrowwr(ldh), arrowwi(ldh), arrowbnd(ldh),
+     &                arrowwr(ldh), arrowwi(ldh),
      &                arrowblockstart(ldh), arrowblocklen(ldh),
      &                arrowconsumed(ldh), arrowselect(ldh),
      &                arrowwork(7*ldh), arroweig1r(ldh),
@@ -448,6 +449,7 @@ c        | DHSEQR's multishift path can produce a different       |
 c        | ordering, which silently breaks the extraction.        |
 c        %--------------------------------------------------------%
 c
+         call arscnd (t2)
          call dlacpy ('All', kplusp, kplusp, h, ldh, arrowschur, ldh)
          call dlaset ('All', kplusp, kplusp, zero, one,
      &                arrowschurvec, ldh)
@@ -528,18 +530,13 @@ c
             end if
    38    continue
 c
-c        %--------------------------------------------------------%
-c        | Keep a copy of the bounds in DLAHQR (Schur)            |
-c        | order -- dngets sorts BOUNDS together with RITZR/RITZI |
-c        | below, and the exit path must hand dneupd the arrays   |
-c        | in the original DLAHQR ordering (see the exit block).  |
-c        %--------------------------------------------------------%
-c
-         call dcopy (kplusp, bounds, 1, arrowbnd, 1)
+         call arscnd (t3)
+         tneigh = tneigh + (t3 - t2)
 c
 c        %----------------------------------------------------%
 c        | Make a copy of eigenvalues and corresponding error |
-c        | bounds obtained above.                             |
+c        | bounds obtained above. dneupd reads these copies,  |
+c        | which must stay in the order computed by DLAHQR.   |
 c        %----------------------------------------------------%
 c
          call dcopy (kplusp, ritzr, 1, workl(kplusp**2+1), 1)
@@ -625,28 +622,79 @@ c           %------------------------------------------%
 
             h(3,1) = rnorm
 c
+c           %----------------------------------------------%
+c           | To be consistent with dngets, we first do a  |
+c           | pre-processing sort in order to keep complex |
+c           | conjugate pairs together.  This is similar   |
+c           | to the pre-processing sort used in dngets    |
+c           | except that the sort is done in the opposite |
+c           | order.                                       |
+c           %----------------------------------------------%
+c
+            if (which .eq. 'LM') wprime = 'SR'
+            if (which .eq. 'SM') wprime = 'LR'
+            if (which .eq. 'LR') wprime = 'SM'
+            if (which .eq. 'SR') wprime = 'LM'
+            if (which .eq. 'LI') wprime = 'SM'
+            if (which .eq. 'SI') wprime = 'LM'
+c
+            call dsortc  (wprime, .true., kplusp, ritzr, ritzi, bounds)
+c
+c           %----------------------------------------------%
+c           | Now sort Ritz values so that converged Ritz  |
+c           | values appear within the first NEV locations |
+c           | of ritzr, ritzi and bounds, and the most     |
+c           | desired one appears at the front.            |
+c           %----------------------------------------------%
+c
+            if (which .eq. 'LM') wprime = 'SM'
+            if (which .eq. 'SM') wprime = 'LM'
+            if (which .eq. 'LR') wprime = 'SR'
+            if (which .eq. 'SR') wprime = 'LR'
+            if (which .eq. 'LI') wprime = 'SI'
+            if (which .eq. 'SI') wprime = 'LI'
+c
+            call dsortc (wprime, .true., kplusp, ritzr, ritzi, bounds)
+c
+c           %--------------------------------------------------%
+c           | Scale the Ritz estimate of each Ritz value       |
+c           | by 1 / max(eps23,magnitude of the Ritz value).   |
+c           %--------------------------------------------------%
+c
+            do 35 j = 1, numcnv
+                temp = max(eps23,dlapy2 (ritzr(j),
+     &                                   ritzi(j)))
+                bounds(j) = bounds(j)/temp
+ 35         continue
+c
 c           %----------------------------------------------------%
-c           | Hand dneupd the Ritz values and bounds in the      |
-c           | ORIGINAL DLAHQR (Schur) ordering of the final H,   |
-c           | NOT sorted by WHICH. dneupd internally re-runs     |
-c           | DLAHQR on this same H, marks its SELECT array at   |
-c           | the POSITIONS jj of the converged wanted values in |
-c           | the arrays we pass, and applies that SELECT to its |
-c           | own Schur form via DTRSEN -- so the passed order   |
-c           | must coincide with DLAHQR's, or the extraction     |
-c           | reorders the wrong Schur blocks (returning         |
-c           | unwanted eigenvalues and inconsistent vectors).    |
-c           | The arrays were computed in exactly that order at  |
-c           | the top of this iteration (ARROWWR/ARROWWI, plus   |
-c           | the pristine bound copy ARROWBND) -- dngets only   |
-c           | sorted the RITZR/RITZI/BOUNDS copies -- so simply  |
-c           | restore them. dneupd does all wanted/converged     |
-c           | selection itself from this data.                   |
+c           | Sort the Ritz values according to the scaled Ritz  |
+c           | estimates.  This will push all the converged ones  |
+c           | towards the front of ritzr, ritzi, bounds          |
+c           | (in the case when NCONV < NEV.)                    |
 c           %----------------------------------------------------%
 c
-            call dcopy (kplusp, arrowwr, 1, ritzr, 1)
-            call dcopy (kplusp, arrowwi, 1, ritzi, 1)
-            call dcopy (kplusp, arrowbnd, 1, bounds, 1)
+            wprime = 'LR'
+            call dsortc (wprime, .true., numcnv, bounds, ritzr, ritzi)
+c
+c           %----------------------------------------------%
+c           | Scale the Ritz estimate back to its original |
+c           | value.                                       |
+c           %----------------------------------------------%
+c
+            do 40 j = 1, numcnv
+                temp = max(eps23, dlapy2 (ritzr(j),
+     &                                   ritzi(j)))
+                bounds(j) = bounds(j)*temp
+ 40         continue
+c
+c           %------------------------------------------------%
+c           | Sort the converged Ritz values again so that   |
+c           | the "threshold" value appears at the front of  |
+c           | ritzr, ritzi and bound.                        |
+c           %------------------------------------------------%
+c
+            call dsortc (which, .true., nconv, ritzr, ritzi, bounds)
 c
             if (msglvl .gt. 1) then
                call dvout  (logfil, kplusp, ritzr, ndigit,
@@ -797,8 +845,7 @@ c
          if (i .le. kplusp) then
             arrownblk = arrownblk + 1
             arrowblockstart(arrownblk) = i
-            if (i .lt. kplusp .and.
-     &          abs(arrowschur(i+1,i)) .gt. zero) then
+            if (arrowwi(i) .ne. zero) then
                arrowblocklen(arrownblk) = 2
                i = i + 2
             else
