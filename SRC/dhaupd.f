@@ -167,7 +167,7 @@ c
 c          IPARAM(6) = HARMFB (OUTPUT)
 c          1 if the iteration switched to Ritz values because H became
 c          numerically singular, or the Schur form of the harmonic
-c          matrix HP could not be computed or reordered (see dhaup2),
+c          matrix G could not be computed or reordered (see dhaup2),
 c          and 0 otherwise.
 c
 c          IPARAM(7) = MODE
