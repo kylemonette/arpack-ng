@@ -8,7 +8,7 @@ c  Intermediate level interface called by dsaupd.
 c
 c  This is a local fork of dsaup2. Internally, it computes the full
 c  eigendecomposition of the current KEV+NP tridiagonal matrix H (via
-c  dstemr) ONCE per iteration, right after the Lanczos expansion: the
+c  dstedc) ONCE per iteration, right after the Lanczos expansion: the
 c  Ritz values and error bounds used for convergence testing are read
 c  directly off it (replacing dsaup2's dseigt call), and the same
 c  decomposition is then reused at shift-application time by drapps
@@ -165,13 +165,15 @@ c     dgetv0  ARPACK initial vector generation routine.
 c     dsaitr  ARPACK Lanczos factorization routine.
 c     dsapps  ARPACK application of implicit shifts routine.
 c     dsconv  ARPACK convergence of Ritz values routine.
-c     dstemr  LAPACK routine that computes the full eigendecomposition
-c             of a symmetric tridiagonal matrix by the MRRR algorithm
-c             (also supplies the Ritz values and error bounds here,
-c             replacing dseigt).
+c     dstedc  LAPACK routine that computes the full eigendecomposition
+c             of a symmetric tridiagonal matrix by the divide and
+c             conquer algorithm (also supplies the Ritz values and
+c             error bounds here, replacing dseigt). Its eigenvectors
+c             are orthogonal to working precision, so V stays
+c             orthogonal over many restarts.
 c     dsteqr  LAPACK routine that computes the full eigendecomposition
 c             of a symmetric tridiagonal matrix by the QR algorithm,
-c             used only if dstemr fails.
+c             used only if dstedc fails.
 c     dsgets  ARPACK reorder Ritz values and error bounds routine.
 c     dsortr  ARPACK sorting routine.
 c     ivout   ARPACK utility routine that prints integers.
@@ -275,13 +277,12 @@ c     | SAVEd allocatables too, so that they are not allocated and   |
 c     | freed on every reverse-communication call.                   |
 c     %--------------------------------------------------------------%
 c
-      logical    arrowtryrac
-      integer    arrowierr, arrowm
+      integer    arrowierr
       integer, allocatable, save ::
-     &           arrowiwork(:), arrowsupp(:)
+     &           arrowiwork(:)
       Double precision, allocatable, save ::
      &           arroweigval(:), arroweigvec(:,:),
-     &           arrowdiag(:), arrowsubd(:), arrowwork(:)
+     &           arrowsubd(:), arrowwork(:)
 c
 c     %--------------------------------------------------------------%
 c     | Local workspace for selecting/reordering the KEV+NP          |
@@ -305,7 +306,7 @@ c     | External Subroutines |
 c     %----------------------%
 c
       external   dcopy, dgetv0, dsaitr, dscal, dsconv, dsgets,
-     &           drapps, dsortr, dvout, ivout, arscnd, dswap, dstemr,
+     &           drapps, dsortr, dvout, ivout, arscnd, dswap, dstedc,
      &           dsteqr
 c
 c     %--------------------%
@@ -528,35 +529,32 @@ c        %--------------------------------------------------------%
 c
          if (allocated(arroweigval)) then
             if (size(arroweigvec,1) .ne. ldh) then
-               deallocate (arroweigval, arroweigvec, arrowdiag,
-     &                     arrowsubd, arrowwork, arrowiwork,
-     &                     arrowsupp, arrowkeepidx, arrowsortval,
-     &                     arrowsortvec, arrowsortidx)
+               deallocate (arroweigval, arroweigvec, arrowsubd,
+     &                     arrowwork, arrowiwork, arrowkeepidx,
+     &                     arrowsortval, arrowsortvec, arrowsortidx)
             end if
          end if
          if (.not. allocated(arroweigval)) then
             allocate (arroweigval(ldh), arroweigvec(ldh,ldh),
-     &                arrowdiag(ldh), arrowsubd(ldh),
-     &                arrowwork(18*ldh), arrowiwork(10*ldh),
-     &                arrowsupp(2*ldh), arrowkeepidx(ldh),
+     &                arrowsubd(ldh), arrowwork(1+4*ldh+ldh**2),
+     &                arrowiwork(3+5*ldh), arrowkeepidx(ldh),
      &                arrowsortval(ldh), arrowsortvec(ldh,ldh),
      &                arrowsortidx(ldh))
          end if
 c
 c        %--------------------------------------------------------%
-c        | All eigenpairs by MRRR in O(KPLUSP**2) operations, in  |
-c        | ascending order. If MRRR fails, use the QR algorithm.  |
+c        | All eigenpairs by divide and conquer, in ascending     |
+c        | order. If it fails, use the QR algorithm.              |
 c        %--------------------------------------------------------%
 c
-         call dcopy (kplusp, h(1,2), 1, arrowdiag, 1)
+         call arscnd (t2)
+         call dcopy (kplusp, h(1,2), 1, arroweigval, 1)
          if (kplusp .gt. 1) then
             call dcopy (kplusp-1, h(2,1), 1, arrowsubd, 1)
          end if
-         arrowtryrac = .true.
-         call dstemr ('V', 'A', kplusp, arrowdiag, arrowsubd, zero,
-     &                zero, 0, 0, arrowm, arroweigval, arroweigvec, ldh,
-     &                kplusp, arrowsupp, arrowtryrac, arrowwork,
-     &                18*ldh, arrowiwork, 10*ldh, arrowierr)
+         call dstedc ('I', kplusp, arroweigval, arrowsubd, arroweigvec,
+     &                ldh, arrowwork, 1+4*ldh+ldh**2, arrowiwork,
+     &                3+5*ldh, arrowierr)
          if (arrowierr .ne. 0) then
             call dcopy (kplusp, h(1,2), 1, arroweigval, 1)
             if (kplusp .gt. 1) then
@@ -576,9 +574,12 @@ c
             bounds(j) = rnorm*abs(arroweigvec(kplusp,j))
    45    continue
 c
+         call arscnd (t3)
+         tseigt = tseigt + (t3 - t2)
+c
 c        %----------------------------------------------------%
 c        | Make a copy of eigenvalues and corresponding error |
-c        | bounds obtained from _seigt.                       |
+c        | bounds obtained above.                             |
 c        %----------------------------------------------------%
 c
          call dcopy(kplusp, ritz, 1, workl(kplusp+1), 1)
