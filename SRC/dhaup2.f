@@ -432,6 +432,7 @@ c        | values if a harmonic computation fails.          |
 c        %--------------------------------------------------%
 c
    31    continue
+         call arscnd (t2)
 c
          if (.not. harmfb) then
 c
@@ -542,6 +543,9 @@ c
                iconj = 0
             end if
    29    continue
+c
+         call arscnd (t3)
+         tneigh = tneigh + (t3 - t2)
 c
 c        %------------------------------------------------%
 c        | Eigenvalues in Schur order, used to select the |
@@ -795,7 +799,7 @@ c
          if (i .le. kplusp) then
             nblk = nblk + 1
             blockstart(nblk) = i
-            if (i .lt. kplusp .and. abs(hs(i+1,i)) .gt. zero) then
+            if (hwi(i) .ne. zero) then
                blocklen(nblk) = 2
                i = i + 2
             else
